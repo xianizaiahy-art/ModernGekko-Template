@@ -16,6 +16,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 0
 
       - name: Install build tools
         run: |
@@ -99,7 +100,10 @@ jobs:
             -DENABLE_GENERIC=ON \
             -DMODERNGEKKO_ENABLE_DYNAMIC_MODULES=OFF \
             -DMODERNGEKKO_GAMECUBE_CONTROLLERS=ON \
-            -DBUILD_TESTING=OFF
+            -DBUILD_TESTING=OFF \
+            -DDOLPHIN_WC_REVISION=1 \
+            -DDOLPHIN_WC_DESCRIBE=custom \
+            -DDOLPHIN_WC_BRANCH=main
           cmake --build build-ios --target SonicGems -j$(sysctl -n hw.ncpu)
 
       - name: Package unsigned IPA inside ZIP
