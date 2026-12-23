@@ -43,12 +43,13 @@ jobs:
       - run:
           name: Patch ModernGekko for iOS + Chaos Emerald Controls
           command: |
-            python3 - << 'EOF'
+            python3 -c '
             with open("lib/ModernGekko/CMakeLists.txt", "r") as f:
                 cmake = f.read()
 
-            cmake = cmake.replace("if(APPLE)\n        # Dolphin's windowed backend", "if(APPLE AND NOT IOS)\n        # Dolphin's windowed backend")
-            cmake = cmake.replace('if(APPLE)\n        set(SDL_HIDAPI OFF', 'if(APPLE AND NOT IOS)\n        set(SDL_HIDAPI OFF')
+            cmake = cmake.replace("if(APPLE)\n        # Dolphinin", "if(APPLE AND NOT IOS)\n        # Dolphinin")
+            cmake = cmake.replace("if(APPLE)\n        # Dolphin'\''s windowed backend", "if(APPLE AND NOT IOS)\n        # Dolphin'\''s windowed backend")
+            cmake = cmake.replace("if(APPLE)\n        set(SDL_HIDAPI OFF", "if(APPLE AND NOT IOS)\n        set(SDL_HIDAPI OFF")
 
             ios_target = """
             if(IOS)
@@ -82,7 +83,7 @@ jobs:
             """
             with open("lib/ModernGekko/CMakeLists.txt", "w") as f:
                 f.write(cmake + ios_target)
-            EOF
+            '
       - run:
           name: Cross-compile for iOS ARM64 (A15 Optimized)
           command: |
