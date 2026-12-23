@@ -4,7 +4,7 @@ jobs:
   build-ios:
     macos:
       xcode: "16.2.0"
-    resource_class: macos.m1.medium.gen1
+    resource_class: m4pro.medium
     environment:
       ISO_URL: "https://drive.google.com/file/d/1miSzuKEWLI91q5BBNwoODCKdLhLvoeIB/view?usp=sharing"
     steps:
