@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       iso_url:
-        description: 'Google Drive link to Sonic Gems Collection GC ISO'
+        description: 'Google Drive Link'
         required: true
 
 jobs:
   build-ios:
-    runs-on: macos-latest
+    runs-on: xcode-27
 
     steps:
       - name: Checkout repo and submodules
