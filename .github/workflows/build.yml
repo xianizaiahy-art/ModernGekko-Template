@@ -1,0 +1,46 @@
+name: Build Sonic Gems Collection
+
+on:
+  workflow_dispatch:
+    inputs:
+      iso_url:
+        description: 'Google Drive or direct download link to Sonic Gems Collection GC ISO'
+        required: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout fork with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          brew install cmake ninja pkg-config
+          pip3 install gdown
+
+      - name: Download Sonic Gems Collection ISO
+        run: |
+          mkdir -p iso
+          gdown --fuzzy "${{ github.event.inputs.iso_url }}" -O iso/SonicGems.iso
+
+      - name: Build DolRecomp and ModernGekko tools
+        run: |
+          make tools
+
+      - name: Extract ISO and inspect internal DOL/REL files
+        run: |
+          ./lib/DolRecomp/build/dolrecomp extract iso/SonicGems.iso extracted/SonicGems || make recompile ISO=iso/SonicGems.iso GAME=SonicGems
+          find extracted -maxdepth 4
+
+      - name: Upload extracted structure and build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonic-gems-recomp-output
+          path: |
+            extracted/
+            build/
+          if-no-files-found: ignore
