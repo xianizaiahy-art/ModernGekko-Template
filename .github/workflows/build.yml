@@ -1,26 +1,25 @@
-name: Build Sonic Gems Collection
+name: Build Sonic Gems Collection iOS IPA
 
 on:
   workflow_dispatch:
     inputs:
       iso_url:
-        description: 'Google Drive or direct download link to Sonic Gems Collection GC ISO'
+        description: 'Google Drive link to Sonic Gems Collection GC ISO'
         required: true
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  build-ios:
+    runs-on: macos-15
 
     steps:
-      - name: Checkout fork with submodules
+      - name: Checkout repo and submodules
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Install build dependencies
+      - name: Install build tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build pkg-config build-essential python3-pip
+          brew install cmake ninja pkg-config
           pip3 install --break-system-packages gdown
 
       - name: Download Sonic Gems Collection ISO
@@ -28,18 +27,90 @@ jobs:
           mkdir -p iso
           gdown "${{ github.event.inputs.iso_url }}" -O iso/SonicGems.iso
 
-      - name: Build DolRecomp tool
+      - name: Build host DolRecomp on macOS
         run: |
           cmake -S lib/DolRecomp -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-host
+          cmake --build build-host --target dolrecomp -j$(sysctl -n hw.ncpu)
 
-      - name: Extract ISO and inspect internal DOL/REL files
+      - name: Extract ISO and lift main.dol + sub-modules
         run: |
           ./build-host/dolrecomp extract iso/SonicGems.iso extracted/SonicGems
-          find extracted -maxdepth 4
+          mkdir -p lifted_c/main
+          ./build-host/dolrecomp --gamecube extracted/SonicGems/sys/main.dol lifted_c/main
+          find extracted/SonicGems/files \( -name "*.dol" -o -name "*.rel" \) | while read f; do
+            name=$(basename "$f" | tr '.' '_')
+            mkdir -p "lifted_c/$name"
+            ./build-host/dolrecomp --gamecube "$f" "lifted_c/$name"
+          done
 
-      - name: Upload extracted structure
+      - name: Patch ModernGekko for iOS + Chaos Emerald Controls
+        run: |
+          python3 - << 'EOF'
+          with open("lib/ModernGekko/CMakeLists.txt", "r") as f:
+              cmake = f.read()
+
+          # Disable desktop AppKit/Cocoa and Wayland/X11 when building for iOS
+          cmake = cmake.replace("if(APPLE)\n        # Dolphin's windowed backend", "if(APPLE AND NOT IOS)\n        # Dolphin's windowed backend")
+          cmake = cmake.replace('if(APPLE)\n        set(SDL_HIDAPI OFF', 'if(APPLE AND NOT IOS)\n        set(SDL_HIDAPI OFF')
+
+          # Append iOS executable target with Chaos Emerald Controls + A15 optimizations
+          ios_target = """
+          if(IOS)
+              file(GLOB_RECURSE LIFTED_SOURCES "${CMAKE_SOURCE_DIR}/../../lifted_c/*.c")
+              add_executable(SonicGems MACOSX_BUNDLE
+                  ${LIFTED_SOURCES}
+                  "${CMAKE_SOURCE_DIR}/../../ios_src/SonicTouchOverlay.mm"
+                  "${CMAKE_SOURCE_DIR}/../../ios_src/ios_main.mm"
+              )
+              set_source_files_properties(
+                  "${CMAKE_SOURCE_DIR}/../../ios_src/SonicTouchOverlay.mm"
+                  "${CMAKE_SOURCE_DIR}/../../ios_src/ios_main.mm"
+                  PROPERTIES COMPILE_OPTIONS "-fobjc-arc"
+              )
+              target_include_directories(SonicGems PRIVATE
+                  "${CMAKE_SOURCE_DIR}/../../ios_src"
+                  "${CMAKE_SOURCE_DIR}/include"
+              )
+              target_link_libraries(SonicGems PRIVATE
+                  moderngekko
+                  "-framework UIKit"
+                  "-framework QuartzCore"
+                  "-framework Metal"
+                  "-framework Foundation"
+              )
+              set_target_properties(SonicGems PROPERTIES
+                  MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/../../ios_src/Info.plist"
+                  XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED "NO"
+              )
+          endif()
+          """
+          with open("lib/ModernGekko/CMakeLists.txt", "w") as f:
+              f.write(cmake + ios_target)
+          EOF
+
+      - name: Cross-compile for iOS ARM64 (A15 Optimized)
+        run: |
+          cmake -S lib/ModernGekko -B build-ios -G Ninja \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15" \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15" \
+            -DMODERNGEKKO_ENABLE_DYNAMIC_MODULES=OFF \
+            -DMODERNGEKKO_GAMECUBE_CONTROLLERS=ON \
+            -DBUILD_TESTING=OFF
+          cmake --build build-ios --target SonicGems -j$(sysctl -n hw.ncpu)
+
+      - name: Package unsigned IPA + Game Data
+        run: |
+          mkdir -p Payload
+          cp -r build-ios/SonicGems.app Payload/
+          cp -r extracted/SonicGems/files Payload/SonicGems.app/
+          zip -r SonicGemsCollection-iOS.ipa Payload
+
+      - name: Upload SonicGemsCollection-iOS.ipa
         uses: actions/upload-artifact@v4
         with:
-          name: sonic-gems-extracted
-          path: extracted/
+          name: SonicGemsCollection-iOS
+          path: SonicGemsCollection-iOS.ipa
