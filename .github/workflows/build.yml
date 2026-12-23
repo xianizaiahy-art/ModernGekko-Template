@@ -9,7 +9,7 @@ on:
 
 jobs:
   build-ios:
-    runs-on: xcode-27
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repo and submodules
@@ -49,11 +49,9 @@ jobs:
           with open("lib/ModernGekko/CMakeLists.txt", "r") as f:
               cmake = f.read()
 
-          # Disable desktop AppKit/Cocoa and Wayland/X11 when building for iOS
           cmake = cmake.replace("if(APPLE)\n        # Dolphin's windowed backend", "if(APPLE AND NOT IOS)\n        # Dolphin's windowed backend")
           cmake = cmake.replace('if(APPLE)\n        set(SDL_HIDAPI OFF', 'if(APPLE AND NOT IOS)\n        set(SDL_HIDAPI OFF')
 
-          # Append iOS executable target with Chaos Emerald Controls + A15 optimizations
           ios_target = """
           if(IOS)
               file(GLOB_RECURSE LIFTED_SOURCES "${CMAKE_SOURCE_DIR}/../../lifted_c/*.c")
@@ -92,25 +90,28 @@ jobs:
         run: |
           cmake -S lib/ModernGekko -B build-ios -G Ninja \
             -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_SYSTEM_PROCESSOR=arm64 \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15" \
             -DCMAKE_CXX_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15" \
+            -DENABLE_GENERIC=ON \
             -DMODERNGEKKO_ENABLE_DYNAMIC_MODULES=OFF \
             -DMODERNGEKKO_GAMECUBE_CONTROLLERS=ON \
             -DBUILD_TESTING=OFF
           cmake --build build-ios --target SonicGems -j$(sysctl -n hw.ncpu)
 
-      - name: Package unsigned IPA + Game Data
+      - name: Package unsigned IPA inside ZIP
         run: |
           mkdir -p Payload
           cp -r build-ios/SonicGems.app Payload/
           cp -r extracted/SonicGems/files Payload/SonicGems.app/
           zip -r SonicGemsCollection-iOS.ipa Payload
+          zip SonicGemsCollection-iOS.zip SonicGemsCollection-iOS.ipa
 
-      - name: Upload SonicGemsCollection-iOS.ipa
+      - name: Upload SonicGemsCollection-iOS.zip
         uses: actions/upload-artifact@v4
         with:
           name: SonicGemsCollection-iOS
-          path: SonicGemsCollection-iOS.ipa
+          path: SonicGemsCollection-iOS.zip
