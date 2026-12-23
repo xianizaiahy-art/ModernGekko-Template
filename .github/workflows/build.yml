@@ -19,28 +19,27 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          brew install cmake ninja pkg-config
-          pip3 install gdown
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config build-essential python3-pip
+          pip3 install --break-system-packages gdown
 
       - name: Download Sonic Gems Collection ISO
         run: |
           mkdir -p iso
           gdown --fuzzy "${{ github.event.inputs.iso_url }}" -O iso/SonicGems.iso
 
-      - name: Build DolRecomp and ModernGekko tools
+      - name: Build DolRecomp tool
         run: |
-          make tools
+          cmake -S lib/DolRecomp -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-host
 
       - name: Extract ISO and inspect internal DOL/REL files
         run: |
-          ./lib/DolRecomp/build/dolrecomp extract iso/SonicGems.iso extracted/SonicGems || make recompile ISO=iso/SonicGems.iso GAME=SonicGems
+          ./build-host/dolrecomp extract iso/SonicGems.iso extracted/SonicGems
           find extracted -maxdepth 4
 
-      - name: Upload extracted structure and build artifacts
+      - name: Upload extracted structure
         uses: actions/upload-artifact@v4
         with:
-          name: sonic-gems-recomp-output
-          path: |
-            extracted/
-            build/
-          if-no-files-found: ignore
+          name: sonic-gems-extracted
+          path: extracted/
