@@ -26,7 +26,7 @@ jobs:
       - name: Download Sonic Gems Collection ISO
         run: |
           mkdir -p iso
-          gdown "${{ github.event.inputs.iso_url }}" -O iso/SonicGems.iso
+          gdown --fuzzy "${{ github.event.inputs.iso_url }}" -O iso/SonicGems.iso
 
       - name: Build host DolRecomp on macOS
         run: |
@@ -44,14 +44,16 @@ jobs:
             ./build-host/dolrecomp --gamecube "$f" "lifted_c/$name"
           done
 
-      - name: Patch ModernGekko for iOS + Chaos Emerald Controls
+      - name: Patch ModernGekko & Dolphin externals for iOS
         run: |
           python3 - << 'EOF'
+          import os, glob
+
+          # 1. Patch ModernGekko CMakeLists.txt for iOS bundle + frameworks
           with open("lib/ModernGekko/CMakeLists.txt", "r") as f:
               cmake = f.read()
 
-          cmake = cmake.replace("if(APPLE)\n        # Dolphin's windowed backend", "if(APPLE AND NOT IOS)\n        # Dolphin's windowed backend")
-          cmake = cmake.replace('if(APPLE)\n        set(SDL_HIDAPI OFF', 'if(APPLE AND NOT IOS)\n        set(SDL_HIDAPI OFF')
+          cmake = cmake.replace("if(APPLE)", "if(APPLE AND NOT IOS)")
 
           ios_target = """
           if(IOS)
@@ -76,6 +78,16 @@ jobs:
                   "-framework QuartzCore"
                   "-framework Metal"
                   "-framework Foundation"
+                  "-framework CoreGraphics"
+                  "-framework CoreAudio"
+                  "-framework AudioToolbox"
+                  "-framework AVFoundation"
+                  "-framework GameController"
+                  "-framework CoreHaptics"
+                  "-framework CoreMotion"
+                  "-framework OpenGLES"
+                  "-framework Security"
+                  "-framework SystemConfiguration"
               )
               set_target_properties(SonicGems PROPERTIES
                   MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/../../ios_src/Info.plist"
@@ -86,6 +98,7 @@ jobs:
           with open("lib/ModernGekko/CMakeLists.txt", "w") as f:
               f.write(cmake + ios_target)
 
+          # 2. Stub ScmRevGen so git rev-parse doesn't fail during cross-compile
           scm_stub = """
           file(WRITE "${PROJECT_BINARY_DIR}/Source/Core/Common/scmrev.h"
           "#define SCM_REV_STR \\"1\\"\\n"
@@ -99,6 +112,7 @@ jobs:
           with open("lib/ModernGekko/vendor/dolphin/CMake/ScmRevGen.cmake", "w") as f:
               f.write(scm_stub)
 
+          # 3. Stub libusb (unsupported on iOS)
           libusb_stub = """
           add_library(usb INTERFACE)
           target_include_directories(usb INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/libusb/libusb")
@@ -107,13 +121,24 @@ jobs:
           with open("lib/ModernGekko/vendor/dolphin/Externals/libusb/CMakeLists.txt", "w") as f:
               f.write(libusb_stub)
 
-          # Fix iOS 27 SDK pipe2 availability error in curl
+          # 4. Fix iOS 27 SDK pipe2 availability error in curl
           socketpair_path = "lib/ModernGekko/vendor/dolphin/Externals/curl/curl/lib/socketpair.c"
-          with open(socketpair_path, "r") as f:
-              sp = f.read()
-          sp = sp.replace("defined(HAVE_PIPE2)", "0")
-          with open(socketpair_path, "w") as f:
-              f.write(sp)
+          if os.path.exists(socketpair_path):
+              with open(socketpair_path, "r") as f:
+                  sp = f.read()
+              sp = sp.replace("defined(HAVE_PIPE2)", "0")
+              with open(socketpair_path, "w") as f:
+                  f.write(sp)
+
+          # 5. Neutralize macOS-only CoreAudio / IOKit checks inside Dolphin CMakeLists
+          dolphin_cmake = "lib/ModernGekko/vendor/dolphin/CMakeLists.txt"
+          if os.path.exists(dolphin_cmake):
+              with open(dolphin_cmake, "r") as f:
+                  dc = f.read()
+              dc = dc.replace("if(APPLE)", "if(APPLE AND NOT IOS)")
+              dc = dc.replace("elseif(APPLE)", "elseif(APPLE AND NOT IOS)")
+              with open(dolphin_cmake, "w") as f:
+                  f.write(dc)
           EOF
 
       - name: Cross-compile for iOS ARM64 (A15 Optimized)
@@ -124,11 +149,22 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15 -Wno-error=unguarded-availability-new" \
-            -DCMAKE_CXX_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15 -Wno-error=unguarded-availability-new" \
+            -DCMAKE_C_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15 -Wno-error -Wno-unguarded-availability-new" \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15 -Wno-error -Wno-unguarded-availability-new" \
             -DHAVE_PIPE2=OFF \
+            -DENABLE_CUBEB=OFF \
+            -DENABLE_SDL=ON \
             -DENABLE_GENERIC=ON \
             -DENABLE_LIBUSB=OFF \
+            -DENABLE_ANALYTICS=OFF \
+            -DENABLE_AUTOUPDATE=OFF \
+            -DUSE_DISCORD_PRESENCE=OFF \
+            -DUSE_UPNP=OFF \
+            -DENABLE_VULKAN=OFF \
+            -DENABLE_OPENGL=OFF \
+            -DENABLE_NOGUI=ON \
+            -DENABLE_QT=OFF \
+            -DSDL_HIDAPI=OFF \
             -DSDL_HIDAPI_LIBUSB=OFF \
             -DMODERNGEKKO_ENABLE_DYNAMIC_MODULES=OFF \
             -DMODERNGEKKO_GAMECUBE_CONTROLLERS=ON \
@@ -138,7 +174,8 @@ jobs:
       - name: Package unsigned IPA inside ZIP
         run: |
           mkdir -p Payload
-          cp -r build-ios/SonicGems.app Payload/
+          APP_PATH=$(find build-ios -name "SonicGems.app" -type d | head -n 1)
+          cp -r "$APP_PATH" Payload/SonicGems.app
           cp -r extracted/SonicGems/files Payload/SonicGems.app/
           zip -r SonicGemsCollection-iOS.ipa Payload
           zip SonicGemsCollection-iOS.zip SonicGemsCollection-iOS.ipa
