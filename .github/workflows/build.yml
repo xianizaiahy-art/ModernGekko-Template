@@ -102,6 +102,7 @@ jobs:
           libusb_stub = """
           add_library(usb INTERFACE)
           target_include_directories(usb INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/libusb/libusb")
+          add_library(LibUSB::LibUSB ALIAS usb)
           """
           with open("lib/ModernGekko/vendor/dolphin/Externals/libusb/CMakeLists.txt", "w") as f:
               f.write(libusb_stub)
@@ -119,6 +120,7 @@ jobs:
             -DCMAKE_CXX_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15" \
             -DENABLE_GENERIC=ON \
             -DENABLE_LIBUSB=OFF \
+            -DSDL_HIDAPI_LIBUSB=OFF \
             -DMODERNGEKKO_ENABLE_DYNAMIC_MODULES=OFF \
             -DMODERNGEKKO_GAMECUBE_CONTROLLERS=ON \
             -DBUILD_TESTING=OFF
