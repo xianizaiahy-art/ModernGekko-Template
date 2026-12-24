@@ -2,10 +2,6 @@ name: Build Sonic Gems Collection iOS IPA
 
 on:
   workflow_dispatch:
-    inputs:
-      iso_url:
-        description: 'Google Drive Link'
-        required: true
 
 jobs:
   build-ios:
@@ -18,15 +14,26 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Verify ISO_URL secret exists
+        env:
+          ISO_URL: ${{ secrets.ISO_URL }}
+        run: |
+          if [ -z "$ISO_URL" ]; then
+            echo "Error: ISO_URL secret is not set in GitHub Actions secrets."
+            exit 1
+          fi
+
       - name: Install build tools
         run: |
           brew install cmake ninja pkg-config
           pip3 install --break-system-packages gdown
 
       - name: Download Sonic Gems Collection ISO
+        env:
+          ISO_URL: ${{ secrets.ISO_URL }}
         run: |
           mkdir -p iso
-          gdown "${{ github.event.inputs.iso_url }}" -O iso/SonicGems.iso
+          gdown "$ISO_URL" -O iso/SonicGems.iso
 
       - name: Build host DolRecomp on macOS
         run: |
@@ -47,7 +54,7 @@ jobs:
       - name: Patch ModernGekko & Dolphin externals for iOS
         run: |
           python3 - << 'EOF'
-          import os, glob
+          import os
 
           # 1. Patch ModernGekko CMakeLists.txt for iOS bundle + frameworks
           with open("lib/ModernGekko/CMakeLists.txt", "r") as f:
@@ -121,7 +128,18 @@ jobs:
           with open("lib/ModernGekko/vendor/dolphin/Externals/libusb/CMakeLists.txt", "w") as f:
               f.write(libusb_stub)
 
-          # 4. Fix iOS 27 SDK pipe2 availability error in curl
+          # 4. Stub cubeb (prevents macOS-only cubeb_audiounit.cpp from compiling on iOS)
+          cubeb_stub = """
+          add_library(cubeb INTERFACE)
+          target_include_directories(cubeb INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/cubeb/include")
+          add_library(cubeb::cubeb ALIAS cubeb)
+          """
+          cubeb_cmake = "lib/ModernGekko/vendor/dolphin/Externals/cubeb/CMakeLists.txt"
+          if os.path.exists(cubeb_cmake):
+              with open(cubeb_cmake, "w") as f:
+                  f.write(cubeb_stub)
+
+          # 5. Fix iOS 27 SDK pipe2 availability error in curl
           socketpair_path = "lib/ModernGekko/vendor/dolphin/Externals/curl/curl/lib/socketpair.c"
           if os.path.exists(socketpair_path):
               with open(socketpair_path, "r") as f:
@@ -130,7 +148,7 @@ jobs:
               with open(socketpair_path, "w") as f:
                   f.write(sp)
 
-          # 5. Neutralize macOS-only CoreAudio / IOKit checks inside Dolphin CMakeLists
+          # 6. Neutralize macOS-only CoreAudio / IOKit checks inside Dolphin CMakeLists
           dolphin_cmake = "lib/ModernGekko/vendor/dolphin/CMakeLists.txt"
           if os.path.exists(dolphin_cmake):
               with open(dolphin_cmake, "r") as f:
