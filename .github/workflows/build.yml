@@ -137,4 +137,3 @@ jobs:
         with:
           name: SonicGemsCollection-iOS
           path: SonicGemsCollection-iOS.zip
-
