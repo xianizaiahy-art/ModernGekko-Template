@@ -106,6 +106,14 @@ jobs:
           """
           with open("lib/ModernGekko/vendor/dolphin/Externals/libusb/CMakeLists.txt", "w") as f:
               f.write(libusb_stub)
+
+          # Fix iOS 27 SDK pipe2 availability error in curl
+          socketpair_path = "lib/ModernGekko/vendor/dolphin/Externals/curl/curl/lib/socketpair.c"
+          with open(socketpair_path, "r") as f:
+              sp = f.read()
+          sp = sp.replace("defined(HAVE_PIPE2)", "0")
+          with open(socketpair_path, "w") as f:
+              f.write(sp)
           EOF
 
       - name: Cross-compile for iOS ARM64 (A15 Optimized)
@@ -116,8 +124,9 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15" \
-            -DCMAKE_CXX_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15" \
+            -DCMAKE_C_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15 -Wno-error=unguarded-availability-new" \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15 -Wno-error=unguarded-availability-new" \
+            -DHAVE_PIPE2=OFF \
             -DENABLE_GENERIC=ON \
             -DENABLE_LIBUSB=OFF \
             -DSDL_HIDAPI_LIBUSB=OFF \
