@@ -99,13 +99,12 @@ jobs:
           with open("lib/ModernGekko/vendor/dolphin/CMake/ScmRevGen.cmake", "w") as f:
               f.write(scm_stub)
 
-          dolphin_cmake_path = "lib/ModernGekko/vendor/dolphin/CMakeLists.txt"
-          with open(dolphin_cmake_path, "r") as f:
-              dcmake = f.read()
-          dcmake = dcmake.replace("option(ENABLE_LIBUSB", "option(ENABLE_LIBUSB_UNUSED")
-          dcmake = "set(ENABLE_LIBUSB OFF CACHE BOOL \"\" FORCE)\n" + dcmake
-          with open(dolphin_cmake_path, "w") as f:
-              f.write(dcmake)
+          libusb_stub = """
+          add_library(usb INTERFACE)
+          target_include_directories(usb INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/libusb/libusb")
+          """
+          with open("lib/ModernGekko/vendor/dolphin/Externals/libusb/CMakeLists.txt", "w") as f:
+              f.write(libusb_stub)
           EOF
 
       - name: Cross-compile for iOS ARM64 (A15 Optimized)
@@ -138,3 +137,4 @@ jobs:
         with:
           name: SonicGemsCollection-iOS
           path: SonicGemsCollection-iOS.zip
+
