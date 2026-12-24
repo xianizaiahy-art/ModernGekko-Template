@@ -98,6 +98,14 @@ jobs:
           """
           with open("lib/ModernGekko/vendor/dolphin/CMake/ScmRevGen.cmake", "w") as f:
               f.write(scm_stub)
+
+          dolphin_cmake_path = "lib/ModernGekko/vendor/dolphin/CMakeLists.txt"
+          with open(dolphin_cmake_path, "r") as f:
+              dcmake = f.read()
+          dcmake = dcmake.replace("option(ENABLE_LIBUSB", "option(ENABLE_LIBUSB_UNUSED")
+          dcmake = "set(ENABLE_LIBUSB OFF CACHE BOOL \"\" FORCE)\n" + dcmake
+          with open(dolphin_cmake_path, "w") as f:
+              f.write(dcmake)
           EOF
 
       - name: Cross-compile for iOS ARM64 (A15 Optimized)
@@ -111,6 +119,7 @@ jobs:
             -DCMAKE_C_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15" \
             -DCMAKE_CXX_FLAGS_RELEASE="-O3 -flto -mcpu=apple-a15" \
             -DENABLE_GENERIC=ON \
+            -DENABLE_LIBUSB=OFF \
             -DMODERNGEKKO_ENABLE_DYNAMIC_MODULES=OFF \
             -DMODERNGEKKO_GAMECUBE_CONTROLLERS=ON \
             -DBUILD_TESTING=OFF
